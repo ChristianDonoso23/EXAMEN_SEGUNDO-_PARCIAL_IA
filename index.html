@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Detector de Animales: Gato, Perro y Vaca</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>  <!-- Usa latest para compatibilidad -->
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            text-align: center;
+            background: #f0f0f0;
+            margin: 0;
+            padding: 20px;
+        }
+        h1 {
+            color: #2c3e50;
+        }
+        #video {
+            border: 5px solid #3498db;
+            border-radius: 15px;
+            margin: 20px auto;
+            display: block;
+            transform: scaleX(-1);
+        }
+        #canvas {
+            display: none;
+            transform: scaleX(-1);
+        }
+        #resultado {
+            font-size: 28px;
+            font-weight: bold;
+            margin: 20px;
+            padding: 15px;
+            border-radius: 10px;
+            min-height: 60px;
+        }
+        button {
+            background: #3498db;
+            color: white;
+            border: none;
+            padding: 15px 30px;
+            font-size: 18px;
+            border-radius: 10px;
+            cursor: pointer;
+            margin: 10px;
+        }
+        button:hover {
+            background: #2980b9;
+        }
+        .instruccion {
+            font-size: 18px;
+            color: #555;
+            margin: 20px;
+        }
+    </style>
+</head>
+<body>
+    <h1>🐱🐶🐄 Detector de Animales</h1>
+    <p class="instruccion">Coloca un gato, perro o vaca frente a la cámara</p>
+    
+    <video id="video" width="640" height="480" autoplay playsinline></video>
+    <canvas id="canvas" width="224" height="224"></canvas>
+    
+    <div>
+        <button id="botonIniciar">Iniciar Cámara</button>
+    </div>
+    
+    <div id="resultado">Esperando detección...</div>
+
+    <script>
+        const TAMANO_IMG = 224;  // 224 para MobileNetV2
+        const ANIMALES = ['Gato', 'Vaca', 'Perro'];        
+        let modelo;
+        let video = document.getElementById('video');
+        let canvas = document.getElementById('canvas');
+        let ctx = canvas.getContext('2d');
+        let resultadoDiv = document.getElementById('resultado');
+
+        // 🔥 CAMBIO CLAVE: Usar loadLayersModel en vez de loadGraphModel
+        async function cargarModelo() {
+            console.log('Cargando modelo...');
+            resultadoDiv.innerHTML = 'Cargando modelo... (10-20 segundos)';
+            modelo = await tf.loadLayersModel('modelo_web/model.json');  // ← Aquí el cambio
+            console.log('Modelo cargado correctamente');
+            resultadoDiv.innerHTML = '¡Modelo listo! Inicia la cámara';
+        }
+
+        // Iniciar cámara
+        document.getElementById('botonIniciar').onclick = async () => {
+            if (!modelo) await cargarModelo();
+            
+            const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+            video.srcObject = stream;
+            video.play();
+            
+            document.getElementById('botonIniciar').style.display = 'none';
+            resultadoDiv.innerHTML = 'Detectando...';
+            
+            setInterval(predecir, 300);  // Cada 0.3 seg
+        };
+
+        // Predicción (igual, con preprocess de MobileNetV2)
+        async function predecir() {
+            ctx.drawImage(video, 0, 0, TAMANO_IMG, TAMANO_IMG);
+            let img = tf.browser.fromPixels(canvas);
+            img = img.expandDims(0);
+            
+            // Preprocess: MobileNetV2 espera [-1, 1]
+            img = tf.div(img, 127.5);
+            img = tf.sub(img, 1.0);
+            
+            const prediccion = modelo.predict(img);
+            const valores = await prediccion.array();
+            const claseGanadora = valores[0].indexOf(Math.max(...valores[0]));
+            const confianza = (valores[0][claseGanadora] * 100).toFixed(1);
+            
+            let color = '#2ecc71';  // verde
+            if (confianza < 70) color = '#f1c40f';  // amarillo
+            if (confianza < 50) color = '#e74c3c';  // rojo
+            
+            resultadoDiv.style.backgroundColor = color;
+            resultadoDiv.innerHTML = `${ANIMALES[claseGanadora]}<br>Confianza: ${confianza}%`;
+            
+            if (confianza > 90) {
+                resultadoDiv.innerHTML += ' 🎉';
+            }
+            
+            tf.dispose([img, prediccion]);
+        }
+
+        // Carga automática al abrir
+        cargarModelo();
+    </script>
+
+    <p style="margin-top: 50px; color: #777;">
+        Segundo parcial de IA<br>
+        Modelo con Transfer Learning (MobileNetV2) - Alta precisión
+    </p>
+</body>
+</html>
